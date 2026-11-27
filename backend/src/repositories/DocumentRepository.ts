@@ -245,6 +245,66 @@ export class DocumentRepository extends BaseRepository {
     return rows;
   }
 
+  public async entityBelongsToCompany(
+    companyId: string,
+    entityTypeId: string,
+    entityId: string,
+  ): Promise<boolean> {
+    const companyTypeId = await this.findEntityTypeId("company");
+    const pilotTypeId = await this.findEntityTypeId("pilot");
+    const droneTypeId = await this.findEntityTypeId("drone");
+
+    if (companyTypeId && entityTypeId === companyTypeId) {
+      const [rows] = await this.db.query<RowDataPacket[]>(
+        `
+          SELECT 1
+          FROM companies
+          WHERE id = ?
+            AND id = ?
+          LIMIT 1
+        `,
+        [entityId, companyId],
+      );
+
+      return rows.length > 0;
+    }
+
+    if (pilotTypeId && entityTypeId === pilotTypeId) {
+      const [rows] = await this.db.query<RowDataPacket[]>(
+        `
+          SELECT 1
+          FROM company_users cu
+          WHERE cu.company_id = ?
+            AND cu.user_id = ?
+            AND cu.is_active = TRUE
+            AND cu.deleted_at IS NULL
+          LIMIT 1
+        `,
+        [companyId, entityId],
+      );
+
+      return rows.length > 0;
+    }
+
+    if (droneTypeId && entityTypeId === droneTypeId) {
+      const [rows] = await this.db.query<RowDataPacket[]>(
+        `
+          SELECT 1
+          FROM drones
+          WHERE company_id = ?
+            AND id = ?
+            AND deleted_at IS NULL
+          LIMIT 1
+        `,
+        [companyId, entityId],
+      );
+
+      return rows.length > 0;
+    }
+
+    return false;
+  }
+
   public async create(
     entityTypeId: string,
     entityId: string,

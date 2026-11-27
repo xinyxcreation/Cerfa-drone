@@ -7,11 +7,11 @@ export class DocumentTypesSeeder extends BaseSeeder implements Seeder {
   public readonly name = "Document Types";
 
   public async run(db: Pool): Promise<void> {
-    const userId = await this.getIdByCode(db, "entity_types", "PILOT");
+    const userId = await this.getIdByCode(db, "entity_types", "pilot");
 
-    const droneId = await this.getIdByCode(db, "entity_types", "DRONE");
+    const droneId = await this.getIdByCode(db, "entity_types", "drone");
 
-    const companyId = await this.getIdByCode(db, "entity_types", "COMPANY");
+    const companyId = await this.getIdByCode(db, "entity_types", "company");
 
     await this.insertIfNotExists(
       db,

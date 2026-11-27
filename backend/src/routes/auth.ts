@@ -311,6 +311,36 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
     documentController.delete.bind(documentController),
   );
 
+  app.post(
+    "/company/documents/:documentId/file",
+    {
+      preHandler: async (request) => {
+        await request.jwtVerify();
+      },
+    },
+    documentController.uploadFile.bind(documentController),
+  );
+
+  app.get(
+    "/company/documents/:documentId/file",
+    {
+      preHandler: async (request) => {
+        await request.jwtVerify();
+      },
+    },
+    documentController.downloadFile.bind(documentController),
+  );
+
+  app.delete(
+    "/company/documents/:documentId/file",
+    {
+      preHandler: async (request) => {
+        await request.jwtVerify();
+      },
+    },
+    documentController.removeFile.bind(documentController),
+  );
+
   // ============================================================
   // CLIENTS
   // ============================================================

@@ -1,3 +1,8 @@
+import '../../models/company.dart';
+import '../../company/services/company_service.dart';
+import '../models/company_document.dart';
+import '../models/document_type.dart';
+import '../services/documents_service.dart';
 import 'package:flutter/material.dart';
 
 import '../../auth/models/current_user.dart';
@@ -5,8 +10,7 @@ import '../models/company_pilot.dart';
 import '../models/company_drone.dart';
 import '../services/pilots_service.dart';
 import '../services/drones_service.dart';
-import '../../models/company.dart';
-import '../../company/services/company_service.dart';
+
 import '../../missions/models/mission.dart';
 import '../../missions/services/missions_service.dart';
 import '../models/company_client.dart';
@@ -3969,16 +3973,105 @@ class _DroneFormPage extends StatelessWidget {
 // DOCUMENTS
 // ==================================================================
 
-class DocumentsPage extends StatelessWidget {
+class DocumentsPage extends StatefulWidget {
   const DocumentsPage({super.key});
+
+  @override
+  State<DocumentsPage> createState() => _DocumentsPageState();
+}
+
+class _DocumentsPageState extends State<DocumentsPage> {
+  bool _loading = true;
+  String? _error;
+
+  List<CompanyDocument> _documents = <CompanyDocument>[];
+  List<DocumentType> _documentTypes = <DocumentType>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDocuments();
+  }
+
+  Future<void> _loadDocuments() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+
+    try {
+      final results = await Future.wait([
+        DocumentsService.getDocuments(),
+        DocumentsService.getDocumentTypes(),
+      ]);
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _documents = results[0] as List<CompanyDocument>;
+        _documentTypes = results[1] as List<DocumentType>;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _loading = false;
+        _error = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _openCreateDocument() async {
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _CreateDocumentSheet(),
+    );
+
+    if (created == true && mounted) {
+      await _loadDocuments();
+
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Document créé avec succès.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return _ManagementSubPage(
       title: 'Documents',
       icon: Icons.folder_outlined,
+      actions: [
+        IconButton(
+          tooltip: 'Actualiser',
+          onPressed: _loading ? null : _loadDocuments,
+          icon: const Icon(Icons.refresh),
+        ),
+        IconButton(
+          tooltip: 'Ajouter un document',
+          onPressed: _loading ? null : _openCreateDocument,
+          icon: const Icon(Icons.add),
+        ),
+      ],
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             const Expanded(
               child: Column(
@@ -3994,25 +4087,1362 @@ class DocumentsPage extends StatelessWidget {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Gestion des documents',
+                    'Documents administratifs et justificatifs',
                     style: TextStyle(fontSize: 13, color: Color(0xFF777777)),
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 12),
+            FilledButton.icon(
+              onPressed: _loading ? null : _openCreateDocument,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFE30613),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.description_outlined, size: 19),
+              label: const Text(
+                'Ajouter',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (!_loading && _documents.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE30613).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '${_documents.length}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFE30613),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 16),
+        _buildContent(),
+      ],
+    );
+  }
+
+  Widget _buildContent() {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 60),
+        child: Center(
+          child: CircularProgressIndicator(color: Color(0xFFE30613)),
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE0E0E0)),
+        ),
+        child: Column(
+          children: [
+            const Icon(Icons.error_outline, size: 42, color: Color(0xFFE30613)),
+            const SizedBox(height: 12),
+            const Text(
+              'Impossible de charger les documents',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF777777)),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: _loadDocuments,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Réessayer'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_documents.isEmpty) {
+      return _EmptyManagementState(
+        icon: Icons.folder_open_outlined,
+        title: 'Aucun document',
+        message: 'Les documents de l’entreprise seront affichés ici.',
+      );
+    }
+
+    return Column(
+      children: [
+        _buildSummary(),
+        if (_documentTypes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${_documentTypes.length} types de documents disponibles',
+              style: const TextStyle(fontSize: 11, color: Color(0xFF888888)),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        ..._documents.map(_buildDocumentCard),
+      ],
+    );
+  }
+
+  Widget _buildSummary() {
+    final now = DateTime.now();
+
+    final valid = _documents.where((document) {
+      final expiresAt = document.expiresAt;
+
+      return document.isValid &&
+          (expiresAt == null || !expiresAt.isBefore(now));
+    }).length;
+
+    final expiring = _documents.where((document) {
+      return document.isExpiringSoon;
+    }).length;
+
+    final expired = _documents.where((document) {
+      final expiresAt = document.expiresAt;
+
+      return expiresAt != null && expiresAt.isBefore(now);
+    }).length;
+
+    return Row(
+      children: [
         Expanded(
-          child: Center(
-            child: _EmptyManagementState(
-              icon: Icons.folder_outlined,
-              title: 'Aucun document chargé',
-              message: 'Les documents de l’entreprise seront affichés ici.',
+          child: _DocumentSummaryCard(
+            icon: Icons.check_circle_outline,
+            label: 'Valides',
+            value: '$valid',
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _DocumentSummaryCard(
+            icon: Icons.warning_amber_outlined,
+            label: 'À renouveler',
+            value: '$expiring',
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _DocumentSummaryCard(
+            icon: Icons.error_outline,
+            label: 'Expirés',
+            value: '$expired',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDocumentCard(CompanyDocument document) {
+    final bool expired = document.isExpired;
+    final bool expiring = document.isExpiringSoon;
+
+    final String status;
+    final Color statusColor;
+    final IconData statusIcon;
+
+    if (expired) {
+      status = 'Expiré';
+      statusColor = const Color(0xFFE30613);
+      statusIcon = Icons.error_outline;
+    } else if (expiring) {
+      status = 'À renouveler';
+      statusColor = const Color(0xFFED6C02);
+      statusIcon = Icons.warning_amber_outlined;
+    } else {
+      status = 'Valide';
+      statusColor = const Color(0xFF2E7D32);
+      statusIcon = Icons.check_circle_outline;
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openDocumentDetail(document),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE3E3E3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE30613).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.description_outlined,
+                      color: Color(0xFFE30613),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          document.documentLabel.isNotEmpty
+                              ? document.documentLabel
+                              : document.documentCode,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF222222),
+                          ),
+                        ),
+                        if (document.reference != null &&
+                            document.reference!.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Référence : ${document.reference}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF777777),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(statusIcon, size: 15, color: statusColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          status,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              _buildDocumentInfo(document),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDocumentDetail(CompanyDocument document) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _DocumentDetailSheet(document: document),
+    );
+  }
+
+  Widget _buildDocumentInfo(CompanyDocument document) {
+    return Column(
+      children: [
+        if (document.issuedAt != null)
+          _DocumentInfoRow(
+            icon: Icons.event_outlined,
+            label: 'Émis le',
+            value: _formatDate(document.issuedAt!),
+          ),
+        if (document.expiresAt != null)
+          _DocumentInfoRow(
+            icon: Icons.event_available_outlined,
+            label: 'Expire le',
+            value: _formatDate(document.expiresAt!),
+          ),
+        _DocumentInfoRow(
+          icon: document.hasFile
+              ? Icons.attach_file
+              : Icons.attach_file_outlined,
+          label: 'Fichier',
+          value: document.hasFile
+              ? document.fileOriginalName!
+              : 'Aucun fichier',
+        ),
+      ],
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+}
+
+// ==================================================================
+// DETAIL DOCUMENT
+// ==================================================================
+
+class _DocumentDetailSheet extends StatelessWidget {
+  const _DocumentDetailSheet({required this.document});
+
+  final CompanyDocument document;
+
+  String _formatDate(DateTime date) {
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool expired = document.isExpired;
+    final bool expiring = document.isExpiringSoon;
+
+    final String status;
+    final Color statusColor;
+    final IconData statusIcon;
+
+    if (expired) {
+      status = 'Expiré';
+      statusColor = const Color(0xFFE30613);
+      statusIcon = Icons.error_outline;
+    } else if (expiring) {
+      status = 'À renouveler';
+      statusColor = const Color(0xFFED6C02);
+      statusIcon = Icons.warning_amber_outlined;
+    } else {
+      status = 'Valide';
+      statusColor = const Color(0xFF2E7D32);
+      statusIcon = Icons.check_circle_outline;
+    }
+
+    return SafeArea(
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 700),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD0D0D0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE30613).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.description_outlined,
+                      color: Color(0xFFE30613),
+                      size: 25,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          document.documentLabel.isNotEmpty
+                              ? document.documentLabel
+                              : document.documentCode,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF222222),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          document.documentCode,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF888888),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(statusIcon, size: 19, color: statusColor),
+                    const SizedBox(width: 8),
+                    Text(
+                      status,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Informations',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF222222),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (document.reference != null && document.reference!.isNotEmpty)
+                _DocumentDetailRow(
+                  icon: Icons.tag_outlined,
+                  label: 'Référence',
+                  value: document.reference!,
+                ),
+              if (document.issuedAt != null)
+                _DocumentDetailRow(
+                  icon: Icons.event_outlined,
+                  label: 'Émis le',
+                  value: _formatDate(document.issuedAt!),
+                ),
+              if (document.expiresAt != null)
+                _DocumentDetailRow(
+                  icon: Icons.event_available_outlined,
+                  label: 'Expire le',
+                  value: _formatDate(document.expiresAt!),
+                ),
+              _DocumentDetailRow(
+                icon: document.hasFile
+                    ? Icons.attach_file
+                    : Icons.attach_file_outlined,
+                label: 'Fichier',
+                value: document.hasFile
+                    ? document.fileOriginalName!
+                    : 'Aucun fichier',
+              ),
+              if (document.notes != null && document.notes!.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'Notes',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF222222),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F7F7),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE3E3E3)),
+                  ),
+                  child: Text(
+                    document.notes!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: Color(0xFF555555),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFE30613),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Fermer',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DocumentDetailRow extends StatelessWidget {
+  const _DocumentDetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 28,
+            child: Icon(icon, size: 19, color: const Color(0xFF777777)),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 85,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF777777)),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF333333),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================================================================
+// FORMULAIRE AJOUT DOCUMENT
+// ==================================================================
+
+class _CreateDocumentSheet extends StatefulWidget {
+  const _CreateDocumentSheet();
+
+  @override
+  State<_CreateDocumentSheet> createState() => _CreateDocumentSheetState();
+}
+
+class _CreateDocumentSheetState extends State<_CreateDocumentSheet> {
+  final _formKey = GlobalKey<FormState>();
+
+  bool _loading = true;
+  bool _saving = false;
+
+  String? _error;
+
+  List<DocumentType> _types = <DocumentType>[];
+  List<CompanyPilot> _pilots = <CompanyPilot>[];
+  List<CompanyDrone> _drones = <CompanyDrone>[];
+
+  Company? _company;
+
+  DocumentType? _selectedType;
+  String? _selectedEntityId;
+
+  DateTime? _issuedAt;
+  DateTime? _expiresAt;
+
+  final _referenceController = TextEditingController();
+  final _reminderController = TextEditingController();
+  final _notesController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    _referenceController.dispose();
+    _reminderController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData() async {
+    try {
+      final results = await Future.wait([
+        DocumentsService.getDocumentTypes(),
+        PilotsService.getPilots(),
+        DronesService.getDrones(),
+        CompanyService.getCompany(),
+      ]);
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _types = (results[0] as List<DocumentType>)
+            .where((type) => type.isActive)
+            .toList();
+
+        _pilots = results[1] as List<CompanyPilot>;
+        _drones = results[2] as List<CompanyDrone>;
+        _company = results[3] as Company;
+
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _loading = false;
+        _error = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  String _entityKind(DocumentType type) {
+    final code = type.entityTypeId.toUpperCase();
+
+    if (code.contains('PILOT')) {
+      return 'pilot';
+    }
+
+    if (code.contains('DRONE')) {
+      return 'drone';
+    }
+
+    if (code.contains('COMPANY')) {
+      return 'company';
+    }
+
+    return 'unknown';
+  }
+
+  List<_DocumentEntityOption> _entityOptions(DocumentType type) {
+    switch (_entityKind(type)) {
+      case 'pilot':
+        return _pilots
+            .where((pilot) => pilot.isActive)
+            .map(
+              (pilot) => _DocumentEntityOption(
+                id: pilot.id,
+                label: pilot.displayName,
+                subtitle: pilot.email,
+              ),
+            )
+            .toList();
+
+      case 'drone':
+        return _drones
+            .where((drone) => drone.isActive)
+            .map(
+              (drone) => _DocumentEntityOption(
+                id: drone.id,
+                label: drone.displayName,
+                subtitle: drone.subtitle,
+              ),
+            )
+            .toList();
+
+      case 'company':
+        if (_company == null) {
+          return [];
+        }
+
+        return [
+          _DocumentEntityOption(
+            id: _company!.id,
+            label: _company!.name,
+            subtitle: 'Entreprise',
+          ),
+        ];
+
+      default:
+        return [];
+    }
+  }
+
+  void _onTypeChanged(DocumentType? value) {
+    if (value == null) {
+      return;
+    }
+
+    final options = _entityOptions(value);
+
+    DateTime? defaultExpires;
+
+    if (value.defaultValidityDays != null) {
+      defaultExpires = DateTime.now().add(
+        Duration(days: value.defaultValidityDays!),
+      );
+    }
+
+    setState(() {
+      _selectedType = value;
+      _selectedEntityId = options.length == 1 ? options.first.id : null;
+
+      _reminderController.text = value.defaultReminderDays > 0
+          ? '${value.defaultReminderDays}'
+          : '';
+
+      _expiresAt = defaultExpires;
+    });
+  }
+
+  Future<void> _pickIssuedDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _issuedAt ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _issuedAt = picked;
+      });
+    }
+  }
+
+  Future<void> _pickExpiresDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _expiresAt ?? DateTime.now().add(const Duration(days: 365)),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _expiresAt = picked;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    final type = _selectedType;
+
+    if (type == null) {
+      _showError('Sélectionnez un type de document.');
+      return;
+    }
+
+    if (_selectedEntityId == null) {
+      _showError('Sélectionnez l’élément concerné.');
+      return;
+    }
+
+    if (_expiresAt == null) {
+      _showError('La date d’expiration est obligatoire.');
+      return;
+    }
+
+    if (_issuedAt != null && _expiresAt!.isBefore(_issuedAt!)) {
+      _showError(
+        'La date d’expiration doit être postérieure '
+        'à la date d’émission.',
+      );
+      return;
+    }
+
+    final reminderText = _reminderController.text.trim();
+
+    final reminder = reminderText.isEmpty ? null : int.tryParse(reminderText);
+
+    if (reminderText.isNotEmpty && reminder == null) {
+      _showError('Le délai de rappel doit être un nombre.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+    });
+
+    try {
+      debugPrint(
+        '📄 CREATE DOCUMENT '
+        'typeId=${type.id} '
+        'typeCode=${type.code} '
+        'entityTypeId=${type.entityTypeId} '
+        'entityId=$_selectedEntityId',
+      );
+
+      await DocumentsService.createDocument(
+        entityTypeId: type.entityTypeId,
+        entityId: _selectedEntityId!,
+        documentTypeId: type.id,
+        reference: _nullable(_referenceController.text),
+        issuedAt: _issuedAt,
+        expiresAt: _expiresAt!,
+        reminderDays: reminder,
+        notes: _nullable(_notesController.text),
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _saving = false;
+      });
+
+      _showError(error.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  String? _nullable(String value) {
+    final trimmed = value.trim();
+
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  String _formatDate(DateTime? date) {
+    if (date == null) {
+      return 'Sélectionner une date';
+    }
+
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+
+  InputDecoration _inputDecoration({
+    required String label,
+    required IconData icon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE30613), width: 2),
+      ),
+    );
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFE30613),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        decoration: const BoxDecoration(
+          color: Color(0xFFF5F5F5),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: _loading
+            ? const Padding(
+                padding: EdgeInsets.all(50),
+                child: Center(
+                  child: CircularProgressIndicator(color: Color(0xFFE30613)),
+                ),
+              )
+            : _error != null
+            ? _buildError()
+            : _buildForm(),
+      ),
+    );
+  }
+
+  Widget _buildError() {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: Color(0xFFE30613), size: 46),
+          const SizedBox(height: 14),
+          const Text(
+            'Impossible de charger les données',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _error!,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed: _loadData,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Réessayer'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildForm() {
+    final type = _selectedType;
+    final entityOptions = type == null
+        ? <_DocumentEntityOption>[]
+        : _entityOptions(type);
+
+    final entityKind = type == null ? 'unknown' : _entityKind(type);
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.description_outlined, color: Color(0xFFE30613)),
+                    SizedBox(width: 10),
+                    Text(
+                      'Ajouter un document',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
+              children: [
+                DropdownButtonFormField<DocumentType>(
+                  initialValue: _selectedType,
+                  decoration: _inputDecoration(
+                    label: 'Type de document',
+                    icon: Icons.category_outlined,
+                  ),
+                  items: _types
+                      .map(
+                        (documentType) => DropdownMenuItem<DocumentType>(
+                          value: documentType,
+                          child: Text(
+                            documentType.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  validator: (value) {
+                    if (value == null) {
+                      return 'Le type de document est obligatoire.';
+                    }
+
+                    return null;
+                  },
+                  onChanged: _saving ? null : _onTypeChanged,
+                ),
+
+                const SizedBox(height: 12),
+
+                if (type != null)
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedEntityId,
+                    decoration: _inputDecoration(
+                      label: entityKind == 'pilot'
+                          ? 'Pilote concerné'
+                          : entityKind == 'drone'
+                          ? 'Drone concerné'
+                          : 'Entreprise concernée',
+                      icon: entityKind == 'pilot'
+                          ? Icons.person_outline
+                          : entityKind == 'drone'
+                          ? Icons.flight_outlined
+                          : Icons.business_outlined,
+                    ),
+                    items: entityOptions
+                        .map(
+                          (option) => DropdownMenuItem<String>(
+                            value: option.id,
+                            child: Text(
+                              option.subtitle == null
+                                  ? option.label
+                                  : '${option.label} — '
+                                        '${option.subtitle}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'L’élément concerné est obligatoire.';
+                      }
+
+                      return null;
+                    },
+                    onChanged: _saving
+                        ? null
+                        : (value) {
+                            setState(() {
+                              _selectedEntityId = value;
+                            });
+                          },
+                  ),
+
+                if (type != null && entityOptions.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Aucun élément actif disponible '
+                      'pour ce type de document.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(height: 12),
+
+                TextFormField(
+                  controller: _referenceController,
+                  enabled: !_saving,
+                  decoration: _inputDecoration(
+                    label: 'Référence',
+                    icon: Icons.tag_outlined,
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                _DocumentDateField(
+                  label: 'Date d’émission',
+                  value: _formatDate(_issuedAt),
+                  icon: Icons.event_outlined,
+                  enabled: !_saving,
+                  onTap: _pickIssuedDate,
+                ),
+
+                const SizedBox(height: 12),
+
+                _DocumentDateField(
+                  label: 'Date d’expiration',
+                  value: _formatDate(_expiresAt),
+                  icon: Icons.event_available_outlined,
+                  enabled: !_saving,
+                  onTap: _pickExpiresDate,
+                ),
+
+                const SizedBox(height: 12),
+
+                TextFormField(
+                  controller: _reminderController,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: _inputDecoration(
+                    label: 'Rappel avant expiration (jours)',
+                    icon: Icons.notifications_none_outlined,
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextFormField(
+                  controller: _notesController,
+                  enabled: !_saving,
+                  maxLines: 4,
+                  decoration: _inputDecoration(
+                    label: 'Notes',
+                    icon: Icons.notes_outlined,
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFE30613),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 19,
+                            height: 19,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: Text(
+                      _saving ? 'Enregistrement...' : 'Enregistrer',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DocumentEntityOption {
+  const _DocumentEntityOption({
+    required this.id,
+    required this.label,
+    this.subtitle,
+  });
+
+  final String id;
+  final String label;
+  final String? subtitle;
+}
+
+class _DocumentDateField extends StatelessWidget {
+  const _DocumentDateField({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+        ),
+        child: Text(
+          value,
+          style: TextStyle(
+            color: value == 'Sélectionner une date'
+                ? Colors.grey.shade600
+                : const Color(0xFF222222),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DocumentSummaryCard extends StatelessWidget {
+  const _DocumentSummaryCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE3E3E3)),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 21, color: const Color(0xFFE30613)),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF222222),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 10, color: Color(0xFF777777)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DocumentInfoRow extends StatelessWidget {
+  const _DocumentInfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: const Color(0xFF777777)),
+          const SizedBox(width: 8),
+          Text(
+            '$label : ',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF555555),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF555555)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

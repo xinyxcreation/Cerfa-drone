@@ -1,5 +1,6 @@
 import { AuthorizationError } from "../errors/AuthorizationError.js";
 import { NotFoundError } from "../errors/NotFoundError.js";
+import { DocumentStorageService } from "./DocumentStorageService.js";
 
 import {
   DocumentRepository,
@@ -51,6 +52,13 @@ export interface UpdateDocumentInput {
 
 export class DocumentService {
   private readonly documents = new DocumentRepository();
+  private readonly storage: DocumentStorageService;
+
+  constructor(
+    storagePath = process.env.DOCUMENT_STORAGE_PATH ?? "./storage/documents",
+  ) {
+    this.storage = new DocumentStorageService(storagePath);
+  }
 
   // ============================================================
   // TYPES DE DOCUMENTS
@@ -253,6 +261,120 @@ export class DocumentService {
   }
 
   // ============================================================
+  // UPLOAD FICHIER
+  // ============================================================
+
+  public async uploadFile(
+    companyId: string,
+    requesterRole: string,
+    id: string,
+    stream: NodeJS.ReadableStream,
+    originalName: string,
+    mimeType: string,
+  ): Promise<DocumentWithType> {
+    this.assertCanManage(requesterRole);
+
+    const existing = await this.documents.findById(id);
+
+    if (!existing) {
+      throw new NotFoundError("Document introuvable.");
+    }
+
+    await this.assertDocumentBelongsToCompany(companyId, existing);
+
+    const stored = await this.storage.save(stream, originalName, mimeType, id);
+
+    try {
+      await this.documents.update(id, {
+        file_original_name: stored.originalName,
+        file_stored_name: stored.storedName,
+        file_storage_path: stored.storagePath,
+        file_mime_type: stored.mimeType,
+        file_size: stored.size,
+      });
+    } catch (error) {
+      await this.storage.remove(stored.storagePath).catch(() => undefined);
+      throw error;
+    }
+
+    if (existing.file_storage_path) {
+      await this.storage
+        .remove(existing.file_storage_path)
+        .catch(() => undefined);
+    }
+
+    const updated = await this.documents.findById(id);
+
+    if (!updated) {
+      throw new NotFoundError("Document introuvable après upload.");
+    }
+
+    return updated;
+  }
+
+  // ============================================================
+  // OUVRIR FICHIER
+  // ============================================================
+
+  public async openFile(companyId: string, requesterRole: string, id: string) {
+    this.assertCanManage(requesterRole);
+
+    const document = await this.documents.findById(id);
+
+    if (!document) {
+      throw new NotFoundError("Document introuvable.");
+    }
+
+    await this.assertDocumentBelongsToCompany(companyId, document);
+
+    if (
+      !document.file_storage_path ||
+      !document.file_mime_type ||
+      !document.file_original_name
+    ) {
+      throw new NotFoundError("Aucun fichier associé à ce document.");
+    }
+
+    return this.storage.open(
+      document.file_storage_path,
+      document.file_mime_type,
+      document.file_original_name,
+    );
+  }
+
+  // ============================================================
+  // SUPPRIMER FICHIER
+  // ============================================================
+
+  public async removeFile(
+    companyId: string,
+    requesterRole: string,
+    id: string,
+  ): Promise<void> {
+    this.assertCanManage(requesterRole);
+
+    const document = await this.documents.findById(id);
+
+    if (!document) {
+      throw new NotFoundError("Document introuvable.");
+    }
+
+    await this.assertDocumentBelongsToCompany(companyId, document);
+
+    if (document.file_storage_path) {
+      await this.storage.remove(document.file_storage_path);
+    }
+
+    await this.documents.update(id, {
+      file_original_name: null,
+      file_stored_name: null,
+      file_storage_path: null,
+      file_mime_type: null,
+      file_size: null,
+    });
+  }
+
+  // ============================================================
   // SUPPRIMER
   // ============================================================
 
@@ -294,12 +416,10 @@ export class DocumentService {
     entityTypeId: string,
     entityId: string,
   ): Promise<void> {
-    const documents = await this.documents.findByCompanyId(companyId);
-
-    const belongs = documents.some(
-      (document) =>
-        document.entity_type_id === entityTypeId &&
-        document.entity_id === entityId,
+    const belongs = await this.documents.entityBelongsToCompany(
+      companyId,
+      entityTypeId,
+      entityId,
     );
 
     if (!belongs) {
